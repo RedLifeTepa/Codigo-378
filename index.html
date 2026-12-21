@@ -95,6 +95,7 @@ h+=`<section id="s${s}"><h2>${esc(c.nombre)}</h2>`+gs.map(g=>`<img class="ph" sr
 all.push({id:p.id,n:(g.prefijo?g.prefijo+': ':'')+p.nombre,p:p.precio==null?0:+p.precio,o:p.opciones.length?[p.opciones[0].titulo,p.opciones.map(o=>o.valor)]:null});
 return `<div class="it">${p.foto_url?`<img class="th" src="${esc(drive(p.foto_url))}" alt="" loading="lazy">`:''}<span>${esc(p.nombre)}<small>${esc(p.descripcion)}</small></span><b class="f">${money(p.precio)}</b><button class="add" data-i="${all.length-1}" aria-label="Agregar ${esc(p.nombre)}">+</button></div>`}).join('')).join('')+'</section>'});
 $('#nav').innerHTML=nav;$('#m').innerHTML=h}
+async function logo(){if(!sb)return;try{const {data}=await sb.from('ajustes').select('valor').eq('clave','logo').maybeSingle();if(data&&data.valor)$('#logo').src=drive(data.valor)}catch(e){}}
 async function load(){if(!sb)return;try{const {data,error}=await tardar(sb.from('menu').select('*'),8000);if(error||!data||!data.length)return;MENU=fromRows(data);render()}catch(e){}}
 // ===== Pedido =====
 const total=()=>cart.reduce((a,c)=>a+c.p*c.q,0);
@@ -136,10 +137,13 @@ alertar(nuevo?'Creando cuenta…':'Entrando…',1);
 if(nuevo){const {error}=await sb.auth.signUp({email:e,password:p});if(error)return alertar(error.message)}
 const {error}=await sb.auth.signInWithPassword({email:e,password:p});
 if(error)return alertar(/confirm/i.test(error.message)?'Tu cuenta aún no está confirmada. Revisa tu correo.':'Correo o contraseña incorrectos.');admin()}
-async function cargarAdmin(){const [c,g,p]=await Promise.all([sb.from('categorias').select('*').order('orden'),sb.from('grupos').select('*').order('orden'),sb.from('productos').select('*').order('orden')]);
-ADM={c:c.data||[],g:g.data||[],p:p.data||[]}}
+async function cargarAdmin(){const [c,g,p,a,l]=await Promise.all([sb.from('categorias').select('*').order('orden'),sb.from('grupos').select('*').order('orden'),sb.from('productos').select('*').order('orden'),sb.rpc('lista_admins'),sb.from('ajustes').select('valor').eq('clave','logo').maybeSingle()]);
+ADM={c:c.data||[],g:g.data||[],p:p.data||[],a:a.data||[],logo:(l.data&&l.data.valor)||''}}
 function adminView(){const {c,g,p}=ADM;
-$('#adm').innerHTML=`<h1>Configuración</h1><p>Las fotos se ponen pegando el link de Google Drive (compartido como "Cualquier persona con el enlace").</p><a class="big alt" href="#inicio">Volver al menú</a><button class="big" data-new>Agregar producto</button><button class="big alt" data-out>Cerrar sesión</button><p id="msg" role="alert"></p>`+
+$('#adm').innerHTML=`<h1>Configuración</h1><p>Las fotos se ponen pegando el link de Google Drive (compartido como "Cualquier persona con el enlace").</p><a class="big alt" href="#inicio">Volver al menú</a><button class="big" data-new>Agregar producto</button><button class="big alt" data-out>Cerrar sesión</button><p id="msg" role="alert"></p>
+<section><h2>Logo</h2><img class="ph" style="object-fit:contain;background:#fff" src="${esc(ADM.logo?drive(ADM.logo):$('#logo').src)}" alt="Logo"><div class="it"><span><input id="logol" value="${esc(ADM.logo)}" placeholder="Link de Drive del logo (alta calidad)"></span><button class="q" data-ls aria-label="Guardar logo">✓</button></div></section>
+<section><h2>Administradores</h2>${ADM.a.map(x=>`<div class="it"><span>${esc(x.email)}${x.soy_yo?' <small>(tú)</small>':''}</span>${x.soy_yo?'':`<button class="q" data-qa="${x.user_id}" aria-label="Quitar">✕</button>`}</div>`).join('')}
+<input id="ae" type="email" placeholder="Correo del nuevo administrador" autocomplete="off"><input id="ap" type="password" placeholder="Contraseña (mínimo 6)" autocomplete="new-password"><button class="big" data-aa>Agregar administrador</button></section>`+
 c.map(cat=>`<section><h2>${esc(cat.nombre)}</h2>`+g.filter(x=>x.categoria_id==cat.id).map(gr=>`<img class="ph" src="${esc(pic(gr.foto_url,gr.clave))}" alt=""><div class="it"><span><input data-gl="${gr.id}" value="${esc(gr.foto_url||'')}" placeholder="Link de Drive para la foto grande"></span><button class="q" data-gs="${gr.id}" aria-label="Guardar foto">✓</button></div>`+
 p.filter(x=>x.grupo_id==gr.id).map(q=>`<div class="it">${q.foto_url?`<img class="th" src="${esc(drive(q.foto_url))}" alt="">`:''}<span>${esc((gr.prefijo?gr.prefijo+': ':'')+q.nombre)}${q.disponible?'':' (agotado)'}</span><b class="f">${money(q.precio)}</b><button class="q" data-ed="${q.id}" aria-label="Editar">✎</button></div>`).join('')).join('')+'</section>').join('')}
 function form(id){const q=id?ADM.p.find(x=>x.id==id):{nombre:'',precio:'',descripcion:'',foto_url:'',disponible:true};
@@ -155,6 +159,12 @@ else{const gid=+val('#fg');c.grupo_id=gid;c.orden=ADM.p.filter(x=>x.grupo_id==gi
 if(r.error)return alertar('No se pudo guardar: '+r.error.message);d.close();await cargarAdmin();adminView();alertar('Producto guardado.',1);load()}
 async function fotoGrupo(id){const u=drive(($(`[data-gl="${id}"]`)||{}).value);const r=await sb.from('grupos').update({foto_url:u||null}).eq('id',id);
 if(r.error)return alertar('No se pudo guardar la foto: '+r.error.message);await cargarAdmin();adminView();alertar('Foto actualizada.',1);load()}
+async function guardarLogo(){const u=drive(val('#logol'));const r=await sb.from('ajustes').upsert({clave:'logo',valor:u||null});
+if(r.error)return alertar('No se pudo guardar el logo: '+r.error.message);await cargarAdmin();adminView();alertar('Logo actualizado.',1);if(u)$('#logo').src=u;else location.reload()}
+async function agregarAdmin(){const e=val('#ae'),p=$('#ap').value;if(!e||p.length<6)return alertar('Escribe el correo y una contraseña de al menos 6 caracteres.');
+const r=await sb.rpc('agregar_admin',{p_email:e,p_password:p});if(r.error)return alertar('No se pudo agregar: '+r.error.message);await cargarAdmin();adminView();alertar('Administrador agregado: '+e,1)}
+async function quitarAdmin(id){const x=ADM.a.find(y=>y.user_id==id);if(!confirm('¿Quitar a '+(x?x.email:'este usuario')+'?'))return;
+const r=await sb.rpc('quitar_admin',{p_user:id});if(r.error)return alertar('No se pudo quitar: '+r.error.message);await cargarAdmin();adminView();alertar('Administrador quitado.',1)}
 // ===== Eventos =====
 addEventListener('hashchange',admin);
 document.addEventListener('submit',e=>{if(e.target.id=='lf'){e.preventDefault();entrar(!!e.target.querySelector('[data-signup]'))}});
@@ -169,9 +179,9 @@ else if('clear'in s){cart=[];save();order()}
 else if(b.id=='wa'){e.preventDefault();if(!val('#nom')||(val('#tipo')=='Servicio a domicilio'&&!val('#dir'))){$('#err').textContent='Escribe tu nombre y, si es a domicilio, tu dirección.';return}
 let w=null;try{w=window.open('about:blank','_blank')}catch(x){}enviar(w)}
 else if(s.ed)form(s.ed);else if('new'in s)form();else if('save'in s)guardar(s.save);
-else if(s.gs)fotoGrupo(s.gs);
+else if(s.gs)fotoGrupo(s.gs);else if('ls'in s)guardarLogo();else if('aa'in s)agregarAdmin();else if(s.qa)quitarAdmin(s.qa);
 else if('out'in s){sb.auth.signOut().then(admin)}});
 document.addEventListener('input',e=>{const i=e.target.dataset.m;if(i){cart[i].m=e.target.value;save()}
 if(e.target.id=='ff'){const u=drive(e.target.value),im=$('#fprev');im.hidden=!u;if(u)im.src=u}});
-MENU=fromS();render();save();admin();load();
+MENU=fromS();render();save();admin();load();logo();
 </script></body></html>
